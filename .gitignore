@@ -1,6 +1,5 @@
 build/
 .gradle/
-**/gradle/
 **/bin/
 !gradle/wrapper/gradle-wrapper.jar
 

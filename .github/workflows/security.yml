@@ -40,10 +40,19 @@ jobs:
           restore-keys: |
             dependency-check-nvd-${{ runner.os }}-
 
+      - name: Verify NVD API Key secret
+        run: |
+          if [ -z "$NVD_API_KEY" ]; then
+            echo "::error::Secret NVD_API_KEY não configurado. Settings → Secrets and variables → Actions → New repository secret (nome: NVD_API_KEY)"
+            exit 1
+          fi
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+
       - name: OWASP Dependency-Check
         run: ./gradlew dependencyCheckAggregate --no-parallel --no-configuration-cache
         env:
-          ORG_GRADLE_PROJECT_dependencyCheck_nvd_apiKey: ${{ secrets.NVD_API_KEY }}
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
 
       - name: Upload dependency-check report
         if: always()

@@ -35,14 +35,25 @@ subprojects {
     }
 }
 
+fun resolveNvdApiKey(): String? =
+    sequenceOf(
+        System.getenv("NVD_API_KEY"),
+        providers.gradleProperty("dependencyCheck.nvd.apiKey").orNull,
+        layout.projectDirectory.file("gradle.properties.local").asFile
+            .takeIf { it.isFile }
+            ?.readLines()
+            ?.firstOrNull { it.startsWith("dependencyCheck.nvd.apiKey=") }
+            ?.substringAfter("=")
+            ?.trim(),
+    ).firstOrNull { !it.isNullOrBlank() }
+
 dependencyCheck {
     formats.set(listOf("HTML", "JSON"))
     failBuildOnCVSS.set(7.0f)
     suppressionFile.set("gradle/dependency-check-suppressions.xml")
-    nvd.apiKey.set(providers.gradleProperty("dependencyCheck.nvd.apiKey").orNull)
+    nvd.apiKey.set(providers.provider { resolveNvdApiKey() })
     nvd.validForHours.set(168)
     nvd.delay.set(4000)
     analyzers.assemblyEnabled.set(false)
-    analyzers.ossIndexEnabled.set(true)
     data.directory.set("build/dependency-check-data")
 }

@@ -80,12 +80,18 @@ Relatório: `build/reports/dependency-check/dependency-check-report.html`
 
 A NVD impõe rate limit (HTTP 429) sem API key — o scan falha na primeira execução sem cache local.
 
-```properties
-# gradle.properties.local (não commitar) ou export antes do scan
-dependencyCheck.nvd.apiKey=<sua-chave>
+```bash
+export NVD_API_KEY=<sua-chave>
+./gradlew dependencyCheckAggregate --no-parallel --no-configuration-cache
 ```
 
-CI: secret `NVD_API_KEY` mapeado no workflow `.github/workflows/security.yml` via `ORG_GRADLE_PROJECT_dependencyCheck_nvd_apiKey`.
+Local alternativo: `gradle.properties.local` (não commitar) com `dependencyCheck.nvd.apiKey=<sua-chave>`.
+
+CI (GitHub): Settings → Secrets and variables → Actions → **New repository secret**
+- Name: `NVD_API_KEY`
+- Value: chave obtida na NVD
+
+Workflow `.github/workflows/security.yml` injeta via env `NVD_API_KEY`.
 
 Obter chave: https://nvd.nist.gov/developers/request-an-api-key
 

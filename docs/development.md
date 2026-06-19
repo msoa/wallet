@@ -219,6 +219,8 @@ Scan OWASP antes de merge (Fase 5 ou PR com alteração em `gradle/**`):
 
 Política: CVE HIGH/CRITICAL (CVSS ≥ 7.0) bloqueiam merge. Correções em `gradle/libs.versions.toml`. Detalhes: [.cursor/rules/security.mdc](../.cursor/rules/security.mdc)
 
+**CI GitHub:** cadastre o secret `NVD_API_KEY` em Settings → Secrets and variables → Actions (chave em https://nvd.nist.gov/developers/request-an-api-key). Local: `export NVD_API_KEY=...` ou `gradle.properties.local`.
+
 ---
 
 ## Troubleshooting

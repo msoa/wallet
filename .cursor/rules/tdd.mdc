@@ -1,0 +1,134 @@
+---
+description: Ciclo TDD Red-Green-Refactor com Kotest e MockK.
+alwaysApply: false
+---
+
+# TDD — Red, Green, Refactor
+
+Desenvolvimento orientado a testes para o Wallet Service. Framework primário: **Kotest** + **MockK** (kotest-assertions para asserções).
+
+---
+
+## Ciclo
+
+| Fase | O que fazer | Onde escrever |
+|------|-------------|---------------|
+| **Red** | Testes que falham — cobrem regras de negócio | `src/test/` apenas |
+| **Green** | Código mínimo para passar | `domain/`, `core/feature/` |
+| **Refactor** | Melhorar design sem mudar comportamento | Qualquer camada da feature |
+
+**Regra:** na fase Red, **proibido** criar ou alterar código em `src/main/`.
+
+---
+
+## Frameworks
+
+| Framework | Uso |
+|-----------|-----|
+| Kotest 5.7.2 | Runner e estilo (`DescribeSpec`, `FunSpec`) |
+| kotest-assertions | `shouldBe`, `shouldThrow`, `shouldNotBeNull` |
+| MockK | Mocks em testes de application/infra |
+| JUnit 5 | Apenas como engine (via Kotest) — não escrever testes JUnit puros |
+| TestContainers | Testes de integração (`core/src/it/`) — Fase 5 |
+
+---
+
+## Estilo de testes
+
+### Domínio — `DescribeSpec` (preferido)
+
+```kotlin
+class WalletTest : DescribeSpec({
+    describe("Wallet debit") {
+        val wallet = Wallet(
+            id = WalletId(UUID.randomUUID()),
+            balance = Money(BigDecimal("100.00"), Currency.BRL),
+        )
+
+        context("when balance is sufficient") {
+            it("should reduce balance by debited amount") {
+                val debited = wallet.debit(Money(BigDecimal("30.00"), Currency.BRL))
+
+                debited.balance.amount shouldBe BigDecimal("70.00")
+                debited.version shouldBe wallet.version + 1
+            }
+        }
+
+        context("when balance is insufficient") {
+            it("should throw domain exception") {
+                shouldThrow<InsufficientBalanceException> {
+                    wallet.debit(Money(BigDecimal("150.00"), Currency.BRL))
+                }
+            }
+        }
+    }
+})
+```
+
+### Application — `FunSpec` com backticks
+
+```kotlin
+class CreateWalletUseCaseTest : FunSpec({
+    test("`should create wallet with zero balance when customer is valid`") {
+        // given / when / then
+    }
+})
+```
+
+### Nomenclatura
+
+- `DescribeSpec`: `describe` = unidade sob teste; `context` = cenário; `it` = comportamento esperado
+- `FunSpec`: `` `should {resultado} when {condição}`() ``
+- Sufixo `Test` nas classes de teste
+
+---
+
+## Onde testar o quê
+
+| Camada | Estilo | Spring? | Mocks |
+|--------|--------|---------|-------|
+| `domain/` | DescribeSpec / FunSpec | Não | Não |
+| `core/feature/` | DescribeSpec + MockK | Não (`@WebFluxTest` só em controllers) | Ports |
+| `core/provider/` | DescribeSpec + WireMock | Não | HTTP/DB externo |
+| `backend/` | `@WebFluxTest` + WebTestClient | Sim (slice) | `@MockkBean` |
+| Integração | TestContainers | Sim (`it` profile) | LocalStack/Postgres |
+
+---
+
+## Red Phase — checklist
+
+1. Listar regras de negócio do domínio (ubiquitous language)
+2. Um teste por regra crítica (happy path + edge cases)
+3. Compilar: `./gradlew :domain:test` (ou módulo equivalente)
+4. Executar: testes devem **falhar** — se passam sem implementação, o teste está errado
+5. Não avançar para Green sem conjunto Red revisado
+
+---
+
+## Green Phase — checklist
+
+1. Implementação **mínima** — sem gold plating
+2. `./gradlew test` verde
+3. Não adicionar infra (DB, HTTP) — reservado para Fase 5
+
+---
+
+## Refactor Phase — checklist
+
+1. `./gradlew test` continua verde após cada mudança
+2. Extrair VOs, eliminar duplicação, clarificar nomes
+3. `./gradlew lintKotlin` sem violações novas
+
+---
+
+## Cobertura
+
+- JaCoCo habilitado — meta mínima: **80%** em `domain/` e `core/feature/`
+- Cobertura de infra/controllers: complementar com testes de integração
+
+---
+
+## Referências
+
+- Esteira: `AGENTS.md` — Fases 3 e 4
+- Arquitetura: `.cursor/rules/arquiteture.mdc` — seção Testes

@@ -1,0 +1,314 @@
+---
+description: Padrões de arquitetura, Kotlin, fallback, erros e logging
+alwaysApply: false
+---
+
+# Wallet Service — Regras de Desenvolvimento
+
+Microserviço de **missão crítica**. Arquitetura **CQRS** + **DDD**.
+
+**Esteira de desenvolvimento:** `AGENTS.md` — orquestração das 5 fases (Fundação → Domínio → TDD → Green → Blindagem).
+
+## Stack Tecnológica
+
+| Tecnologia | Versão |
+|------------|--------|
+| Kotlin | 2.2.20 |
+| JVM | 21 |
+| Gradle | 9.1.0 |
+| Spring Boot | 3.5.15 (WebFlux) |
+| Resilience4j | 2.1.0 |
+| AWS SDK | BOM 2.30.17 |
+| Kotest | 5.7.2 |
+| MockK | 1.12.7–1.13.4 |
+| TestContainers | 1.21.4 |
+| JaCoCo | 0.8.12 |
+| Kotlinter | 5.2.0 |
+
+**Logging:** Log4j2 (Spring default logging **excluído**), SLF4J na API, JSON em K8s.
+
+**Build:** `./gradlew clean build` | **Testes:** `./gradlew test` | `./gradlew lintKotlin` | `./gradlew formatKotlin`
+
+---
+
+## Arquitetura e Limites de Módulo
+
+### Fluxo padrão
+
+```
+Controller (suspend) → Use Case → ProviderAdapter → Postgres / S3
+```
+
+### Onde colocar código
+
+| Módulo | Camada DDD | Permitido | Proibido |
+|--------|------------|-----------|----------|
+| `domain/` | Domain | Entities, VOs, Aggregates, ports, domain events | Spring, I/O, coroutines |
+| `validation/` | Presentation (cross-cutting) | `Validator<T>`, regras de entrada HTTP | Lógica de negócio, I/O |
+| `core/feature/` | Application | Use cases, fallback handlers, orquestração | Endpoints HTTP |
+| `core/provider/` | Infrastructure | Adapters, clients, implementação de ports | Regras de domínio |
+| `core/common/repository/` | Infrastructure | Persistência R2DBC, S3 | Lógica de negócio |
+| `backend/` | Presentation | Controllers, `OpenApiConfig`, `*Application` | Lógica de negócio, providers |
+| `coverage/` | — | Agregação JaCoCo | Código de produção |
+
+### Camadas e dependências
+
+```
+Presentation (backend/) → Application (core/feature/) → Domain (domain/)
+                                              ↑
+Infrastructure (core/provider/, repository/) implements ports
+```
+
+- **Domain:** `domain/` — Kotlin puro; ver `.cursor/rules/domain.mdc`
+- **Application:** `core/feature/*` — use cases, fallback handlers
+- **Infrastructure:** `core/provider/*`, `core/common/repository/*` — database, S3
+- **Presentation:** `backend/` — HTTP mapping, OpenAPI, contexto, resposta
+- **Validation:** `validation/` — validação de entrada (DTOs), **não** substitui o domínio
+
+### Pipeline de operações
+
+Sequência por `OperationType` em `core/pipeline/`. Contrato de fallback em `.cursor/rules/fallback.mdc`.
+
+---
+
+## Convenções de Codificação Kotlin
+
+- **Injeção** via construtor primário (`@Service`, `@RestController`, adapters)
+- **Coroutines:** `suspend fun` em controllers, use cases e providers — **não** expor `Mono`/`Flux` na camada de negócio
+- **Result types:** Providers retornam `Result<T>`; use cases usam `.fold(onSuccess, onFailure)`
+- **Naming:**
+  - Domain: `{Aggregate}`, `{ValueObject}`, `{Aggregate}Repository` (port)
+  - Application: `{Action}{Aggregate}UseCase`, `{Domain}FallbackHandler`
+  - Infra: `{Domain}ProviderAdapter`, `{Domain}RepositoryImpl`
+  - Presentation: `{Domain}Controller`
+  - DTOs: sufixo `*Request`, `*Response`, `*Dto`; entidades de persistência: `*Entity`
+- **Extensions** em `core/.../common/extension/` (logging, feature flags)
+- **Companion object** para loggers e métricas
+- **Commits:** Conventional Commits — `feat(wallet-write): ...`, `fix(core): ...`
+- **Lint:** `./gradlew lintKotlin` / `formatKotlin`
+
+---
+
+## Clean Code
+
+- **Imutabilidade:** `val` por padrão; `var` apenas em estado interno controlado de componentes Spring
+- **Funções curtas:** guideline ≤20 linhas; extrair quando perder clareza de intenção
+- **Early return:** evitar nesting profundo em use cases e controllers
+- **Coleções:** preferir `List`, `Set`, `Map` imutáveis na API pública
+- **Exceções:** domínio (`WalletDomainException`) ≠ aplicação (`WalletFailureException`) ≠ infra (wrap em `Result.failure`)
+- **Sem comentários óbvios:** código autoexplicativo; comentar apenas invariantes de negócio não evidentes
+
+---
+
+## Resiliência e Fallback
+
+Resiliência em **duas camadas**: circuit breakers + retry nos providers; use cases decidem estratégia de fallback e registram `Governance`.
+
+**Matriz completa:** `.cursor/rules/fallback.mdc`
+
+### Estratégias
+
+| Estratégia | Quando | Referência |
+|------------|--------|------------|
+| `FAIL` | Writes (CREATE, UPDATE, DELETE) — consistência obrigatória | `DatabaseFallbackHandler.kt` |
+| `ALTERNATIVE_ROUTE` | Reads (GET, FIND) — S3 como fonte secundária | `DatabaseFallbackHandler.kt` |
+| `TRUST_WALLET` | REVALIDATE — aceitar estado persistido | `DatabaseFallbackHandler.kt` |
+
+### Regras críticas
+
+- **REVALIDATE** → sempre `TRUST_WALLET` (sem ALTERNATIVE_ROUTE)
+- **`ClientFailureException`** → **nunca** fazer fallback; retornar `WalletChangeResult.ClientFailure` imediatamente
+- **Governance:** append em fallback; **remover** entry do provider em sucesso:
+  ```kotlin
+  wallet.governance.filter { it.id != PROVIDER_ENUM }
+  ```
+- **Feature flags:** `{SERVICE}_ALWAYS_FALLBACK` força caminho de fallback; `DANGER_ALWAYS_FALLBACK_PANIC_BUTTON` força todos
+- **Logs:** prefixo `[FALLBACK-{service}]`; métrica `provider.fallback` com tag `service`
+- **Sempre consultar** `.cursor/rules/fallback.mdc` antes de alterar comportamento de fallback
+
+### Retry (Resilience4j)
+
+- **Apenas** em operações **idempotentes** (GET, FIND, reads)
+- **Nunca** em CREATE, UPDATE, DELETE (risco de duplicação)
+- Configurar via `application.yml` junto ao circuit breaker
+- Exceções ignoradas pelo retry: `ClientFailureException`, `NoSuchKeyException`
+- Backoff exponencial com jitter; máximo 3 tentativas em produção
+
+### Padrão provider (circuit breaker + retry + runCatching)
+
+```kotlin
+return runCatching {
+    databaseCircuitBreaker.executeSuspendFunction {
+        databaseRetry.executeSuspendFunction {
+            // repository call → Result.success(...) ou Result.failure(...)
+        }
+    }
+}.getOrElse { ex ->
+    logger.errorWithContext("[FALLBACK-database] Error: ${ex.message}", ex)
+    TracingSupport.populateErrorSpan(ex)
+    failure(ex)
+}
+```
+
+### Padrão use case
+
+```kotlin
+provider.getWallet(...)
+    .fold(
+        onSuccess = { wallet -> WalletSuccess(wallet.copy(governance = ...)) },
+        onFailure = { fallbackHandler.handleFallback(wallet, it) },
+    )
+```
+
+### Circuit breakers
+
+Configurados em `CircuitBreakerConfiguration.kt` via `application.yml`. Ignoram: `ClientFailureException`, `NoSuchKeyException`. Métricas via Micrometer em `CircuitBreakerMetricsConfiguration.kt`.
+
+---
+
+## Segurança e Performance
+
+### Segurança
+
+- **Validação de entrada:** `validation/` antes do use case; rejeitar payloads malformados com 4xx
+- **SQL:** queries parametrizadas via R2DBC — **nunca** concatenar input em SQL
+- **JWT:** validar token no filtro/gateway; propagar claims via `ContextAttributes` (sem PII em MDC)
+- **Logs:** filtrar PII via `SENSITIVE_LOG_KEYS`; nunca logar tokens, CPF, cartões
+- **Autorização:** verificar ownership da wallet no use case (não apenas no controller)
+
+### Performance
+
+- **I/O não bloqueante:** coroutines + WebFlux em toda a stack
+- **Concorrência otimista:** coluna `version` em aggregates persistidos; retry em conflito de versão
+- **Cache:** Redis opcional para reads de alta frequência — invalidar em writes; TTL explícito
+- **Connection pooling:** R2DBC pool configurado em `application.yml`; não criar conexões ad-hoc
+
+---
+
+## Tratamento de Erros
+
+### Hierarquia
+
+```
+WalletFailureException (application/infra)
+├── ClientFailureException (4xx — ClientFailures.*)
+└── ServerFailureException (5xx — ServerFailures.*)
+
+WalletDomainException (domain — regras de negócio violadas)
+
+WalletChangeResult → WalletSuccess | WalletWarning | ClientFailure | Error
+WalletValidationResult → Pass | Fail | Warning → toWalletChangeResult()
+```
+
+### Por camada
+
+| Camada | Padrão |
+|--------|--------|
+| **Domain** | `WalletDomainException` — invariantes violadas |
+| **Repository** | `logResourceOperation` + tratamento de exceções — sem log duplicado no adapter |
+| **Provider adapter** | `runCatching` + circuit breaker + `getOrElse` com `errorWithContext` |
+| **Use case** | `Result.fold` → fallback handler em failure |
+| **Controller** | `when (result)` em `WalletChangeResult`; **não** try/catch genérico |
+| **Não tratado** | `WalletWebExceptionHandler.kt` (`@Profile("!it")`) |
+
+### Controller (erro esperado)
+
+```kotlin
+TracingSupport.populateErrorSpan(result.failure)
+contextAttributes.addException(result.failure.internalReason)
+logger.logFailure("[WALLET] ...", result.failure)
+status(result.failure.statusCode).body(apiResponseService.buildError(...))
+```
+
+### CancellationException
+
+Propagar naturalmente — `runCatching` **não** captura. `Logger.kt` re-lança após log enriquecido.
+
+---
+
+## Logging
+
+| Extension | Uso |
+|-----------|-----|
+| `debugWithContext` | Fluxo normal (dev/local) |
+| `infoWithContext` | Marcos de sucesso |
+| `warnWithContext` | 4xx recuperáveis, fallbacks |
+| `errorWithContext` | 5xx, auth, falhas irrecuperáveis |
+| `logFailure` | `WalletFailureException` — ERROR vs WARN por status |
+| `logResourceOperation` | Wrapper I/O em repositórios |
+
+### Regras
+
+- MDC populado via `ContextAttributes`; **nunca** incluir chaves em `SENSITIVE_LOG_KEYS`
+- Produção (K8s): nível INFO, formato JSON (`log4j2-kubernetes.xml`); troubleshooting crítico via ERROR/WARN
+- Prefixos: `[WALLET]`, `[FALLBACK-*]`
+- Tracing: `TracingSupport.populateErrorSpan()` em falhas e fallbacks
+- Severidade: ERROR para 5xx, 401, 403, 422; WARN para demais 4xx
+
+---
+
+## Bibliotecas Permitidas
+
+### Stack pública (Maven Central / Spring)
+
+Spring Boot WebFlux, Actuator, Kafka, AOP · Resilience4j (circuit breaker, retry) · AWS SDK v2 (S3) · R2DBC PostgreSQL · Jackson + kotlinx-serialization · Micrometer, OpenTracing/Datadog · Kotest, kotest-assertions, MockK, WireMock, TestContainers, JUnit 5 · SpringDoc OpenAPI
+
+### Bibliotecas internas (repositório corporativo)
+
+Configurar repositório Maven em `settings.gradle.kts` conforme o ambiente da organização.
+
+| Biblioteca | Uso |
+|------------|-----|
+| Feature flags starter | Feature toggles |
+| Log4j2 JSON layout | Logging estruturado |
+| Kafka coroutines client | Publicação de eventos |
+| Tracing tools | Distributed tracing |
+| Rollout tool | Rollout controlado |
+| HTTP instrumentation | Métricas e spans de I/O |
+
+---
+
+## O Que NÃO Usar
+
+| Proibido | Motivo |
+|----------|--------|
+| `spring-boot-starter-logging` (Logback) | Excluído globalmente; usar Log4j2 |
+| `.block()`, `.blockOptional()`, `.subscribe()` em produção | Stack reativo + coroutines |
+| `runBlocking` em `src/main` | Bloqueia thread pool reativo |
+| `println` / `System.out` | Usar SLF4J |
+| `Mono`/`Flux`/`onErrorResume` na camada de negócio | Controllers são `suspend`; Reactor só em clients/infra |
+| Spring/JPA no `domain/` | Viola DDD — ver `domain.mdc` |
+| Lógica de negócio em `validation/` | Validators só checam formato/constraints de entrada |
+| Log duplicado (repository + adapter) | Repository loga via `logResourceOperation`; adapter só em `getOrElse` |
+| Fallback em `ClientFailureException` | Erro de negócio, não indisponibilidade |
+| Retry em writes (CREATE/UPDATE/DELETE) | Risco de duplicação |
+| Lógica de negócio em `wallet-read`/`wallet-write` | Viola CQRS/module boundaries |
+| Ignorar `.cursor/rules/fallback.mdc` ao mudar fallback | Serviço crítico — regressão de resiliência |
+| `logger.error/warn` plain sem contexto | Perde MDC/request-id (legacy — evitar em código novo) |
+| PII em logs/MDC | Filtrado por `SENSITIVE_LOG_KEYS` |
+
+---
+
+## Testes
+
+Ciclo TDD completo: `.cursor/rules/tdd.mdc`
+
+| Tipo | Padrão |
+|------|--------|
+| Domínio | Kotest `DescribeSpec` — sem Spring |
+| Use cases | Kotest + MockK para ports |
+| Controllers | `@WebFluxTest` + `@MockkBean` + `@ActiveProfiles("it")` + `WebTestClient` |
+| Providers | Kotest `DescribeSpec` + WireMock + `shouldThrow` |
+| Fallback handlers | `runBlocking(ReactorContext(...))` para contexto |
+| Integração | `core/src/it/` com TestContainers LocalStack |
+
+Comandos: `./gradlew test` · `./gradlew :core:integrationTest` · `./gradlew clean build`
+
+---
+
+## Referências Internas
+
+- `AGENTS.md` — esteira de desenvolvimento (5 fases)
+- `.cursor/rules/fallback.mdc` — matriz operação × integração × estratégia
+- `.cursor/rules/domain.mdc` — DDD tático, Kotlin puro
+- `.cursor/rules/tdd.mdc` — Red → Green → Refactor

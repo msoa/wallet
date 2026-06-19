@@ -1,0 +1,15 @@
+# Profile local — use com: SPRING_PROFILES_ACTIVE=write,local ou read,local
+# Infraestrutura: docker compose up -d
+
+wallet:
+  fallback:
+    s3:
+      endpoint: ${AWS_S3_ENDPOINT:http://localhost:4566}
+      bucket: ${AWS_S3_BUCKET:wallet-fallback}
+      region: ${AWS_REGION:us-east-1}
+      access-key: ${AWS_ACCESS_KEY_ID:test}
+      secret-key: ${AWS_SECRET_ACCESS_KEY:test}
+
+logging:
+  level:
+    com.wallet: DEBUG

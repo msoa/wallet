@@ -1,0 +1,113 @@
+---
+description: Matriz de fallback por operação e integração de persistência (Wallet).
+alwaysApply: false
+---
+
+# Regras de Fallback — Wallet Service
+
+Contrato de resiliência para persistência e fontes de dados do Wallet Service.
+
+---
+
+## Conceitos
+
+| Conceito | Definição |
+|----------|-----------|
+| **Integração** | Componente de infraestrutura que persiste ou carrega dados (database primário, S3 fallback) |
+| **FallbackHandler** | Decide estratégia quando o provider falha |
+| **OperationType** | Determina qual estratégia aplicar |
+
+### Camadas de persistência
+
+| Camada | Papel |
+|--------|-------|
+| Database (primário) | Fonte de verdade em runtime (Postgres) |
+| S3 (fallback provider) | Fonte secundária em indisponibilidade do database |
+
+### Fluxo de decisão
+
+```
+Provider falha → FallbackHandler
+  ├─ ClientFailureException ou HttpCode 4xx → Sem Fallback
+  └─ Demais → estratégia por integração × operação (matriz abaixo)
+```
+
+Premissa: **todos** os 4xx são erros de cliente/negócio — nunca disparam fallback.
+
+Resiliência em **duas camadas**: circuit breakers nos providers; services decidem estratégia de fallback e registram `Governance`.
+
+---
+
+## Estratégias de Fallback
+
+### FAIL
+
+Retornar falha ao caller **sem** fonte alternativa. Registrar governance e propagar o erro (5xx ou indisponibilidade).
+
+Usar quando a operação exige consistência forte e não há estado confiável para degradar.
+
+### ALTERNATIVE_ROUTE
+
+Usar **fonte secundária de dados** quando o serviço primário está indisponível.
+
+| Integração | Fonte alternativa | Ação |
+|-----------|-------------------|------|
+| Database | Fallback provider (S3) | Carregar informação a partir do S3 |
+
+### TRUST_WALLET
+
+Aceitar o **estado atual persistido** da wallet sem reconsultar o database.
+
+Usar em REVALIDATE — nunca usar ALTERNATIVE_ROUTE nesta operação.
+
+---
+
+## Fallback por Operação
+
+Operações que acessam o **database**:
+
+### CREATE, UPDATE, DELETE
+
+| Integração | Fallback |
+|-----------|----------|
+| database | FAIL |
+
+### GET, FIND
+
+| Integração | Fallback |
+|-----------|----------|
+| database | ALTERNATIVE_ROUTE |
+
+### REVALIDATE
+
+| Integração | Fallback |
+|-----------|----------|
+| database | TRUST_WALLET |
+
+**Observabilidade em fallback:**
+- Log: `[FALLBACK-{integration-name}]`
+- Métrica: `provider.fallback` tag `service={integration-name}`
+- Tracing: `tracing.downstreamService = WalletProvidersEnum.*_FALLBACK`
+- Tracing: `TracingSupport.populateErrorSpan(throwable)`
+- **Governance:** append em fallback; **remover** entry do provider em sucesso
+
+---
+
+## Exceções e Casos Especiais
+
+| Situação | Comportamento |
+|----------|---------------|
+| `ClientFailureException` | Retornar `WalletChangeResult.ClientFailure` — **nunca** fallback |
+| Env Var `{SERVICE}_ALWAYS_FALLBACK` | Provider retorna failure forçado para testar fallback |
+| Panic button `DANGER_ALWAYS_FALLBACK_PANIC_BUTTON` | Força fallback em todas as integrações |
+
+---
+
+## Checklist ao Modificar Fallback
+
+1. Identificar `OperationType` — REVALIDATE sempre usa `TRUST_WALLET` (sem ALTERNATIVE_ROUTE)
+2. Consultar matriz integração × operação neste arquivo
+3. Verificar se `ClientFailureException` deve short-circuit
+4. Implementar estratégia correta no `*FallbackHandler`
+5. Registrar/remover `Governance` conforme sucesso ou fallback
+6. Adicionar/atualizar testes com `ReactorContext` para operation type

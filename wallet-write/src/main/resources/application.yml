@@ -1,0 +1,39 @@
+spring:
+  profiles:
+    active: write
+  application:
+    name: wallet-write
+  r2dbc:
+    url: r2dbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:wallet}
+    username: ${DB_USER:wallet}
+    password: ${DB_PASSWORD:wallet}
+  sql:
+    init:
+      mode: always
+
+server:
+  port: ${SERVER_PORT:8081}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+logging:
+  level:
+    com.wallet: INFO
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      database:
+        sliding-window-size: 10
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10s
+  retry:
+    instances:
+      database:
+        max-attempts: 3
+        wait-duration: 200ms
+        enable-exponential-backoff: true

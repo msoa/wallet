@@ -1,0 +1,120 @@
+---
+description: DDD tático — modelagem de domínio em Kotlin puro (sem frameworks).
+alwaysApply: false
+---
+
+# Domínio — DDD Tático
+
+Regras para a camada `domain/` do Wallet Service. O domínio é o coração do software — **Kotlin puro**, sem dependências de framework.
+
+---
+
+## Estrutura de pacotes
+
+```
+domain/
+└── com/wallet/{context}/
+    ├── model/          # Entities, Aggregates, Value Objects
+    ├── event/          # Domain Events
+    ├── exception/      # Exceções de domínio
+    ├── port/           # Interfaces (repositórios, gateways)
+    └── service/        # Domain Services (lógica que não pertence a um aggregate)
+```
+
+---
+
+## Building blocks
+
+| Padrão | Uso | Convenção |
+|--------|-----|-----------|
+| **Entity** | Objeto com identidade | `data class` com `id`; igualdade por id |
+| **Value Object** | Imutável, sem identidade | `data class` ou `@JvmInline value class` |
+| **Aggregate Root** | Consistência transacional | Único ponto de entrada ao agregado; protege invariantes |
+| **Domain Event** | Fato que ocorreu no domínio | `data class` imutável com `occurredAt` |
+| **Repository (port)** | Persistência abstrata | Interface em `port/` — sem implementação |
+| **Factory** | Criação de agregados complexos | `companion object` ou classe `*Factory` no domain |
+| **Strategy** | Regras variáveis (ex.: cálculo) | Interface + implementações no domain |
+
+---
+
+## Regras de modelagem
+
+- **Imutabilidade:** preferir `val`; mutação apenas em métodos do aggregate que retornam nova instância ou alteram estado interno controlado
+- **Invariantes:** validar no construtor ou em métodos do aggregate — nunca no controller
+- **Coleções:** expor `List`/`Set` imutáveis; não vazar `MutableList` para fora do aggregate
+- **IDs tipados:** usar VOs para identificadores (`WalletId`, `TransactionId`) em vez de `UUID`/`String` soltos
+- **Exceções de domínio:** estender exceção base do domínio (ex.: `WalletDomainException`) — distintas de exceções de aplicação/infra
+
+---
+
+## Exemplo (few-shot)
+
+```kotlin
+// domain/.../model/WalletId.kt
+@JvmInline
+value class WalletId(val value: UUID)
+
+// domain/.../model/Money.kt
+data class Money(val amount: BigDecimal, val currency: Currency) {
+    init {
+        require(amount >= BigDecimal.ZERO) { "Amount must be non-negative" }
+    }
+    operator fun plus(other: Money): Money {
+        require(currency == other.currency) { "Currency mismatch" }
+        return copy(amount = amount + other.amount)
+    }
+}
+
+// domain/.../model/Wallet.kt — Aggregate Root
+data class Wallet(
+    val id: WalletId,
+    val balance: Money,
+    val version: Long = 0,
+) {
+    fun debit(amount: Money): Wallet {
+        val newBalance = balance - amount
+        require(newBalance.amount >= BigDecimal.ZERO) { "Insufficient balance" }
+        return copy(balance = newBalance, version = version + 1)
+    }
+}
+
+// domain/.../port/WalletRepository.kt
+interface WalletRepository {
+    suspend fun findById(id: WalletId): Wallet?
+    suspend fun save(wallet: Wallet): Wallet
+}
+```
+
+---
+
+## Proibido em `domain/`
+
+| Proibido | Motivo |
+|----------|--------|
+| `@Entity`, `@Table`, JPA/Hibernate | Persistência é responsabilidade da infra |
+| `@Service`, `@Component`, `@Repository` | Spring não entra no domínio |
+| `suspend` em aggregates/VOs | Coroutines são concern de application/infra |
+| Imports de `org.springframework.*` | Acoplamento a framework |
+| Imports de `io.r2dbc.*`, `software.amazon.awssdk.*` | I/O é infra |
+| `Mono`/`Flux` | Reatividade é infra |
+| DTOs de API (`*Request`, `*Response`) | Pertencem a presentation/validation |
+| Logging (SLF4J) | Observabilidade é application/infra |
+
+---
+
+## Relação com outras camadas
+
+| Camada | Pode depender de `domain/`? |
+|--------|---------------------------|
+| `validation/` | Sim (tipos de domínio para validar entrada) |
+| `core/feature/` (application) | Sim |
+| `core/provider/` (infrastructure) | Sim (implementa ports) |
+| `backend/` (presentation) | Não diretamente — via application layer |
+| `domain/` | **Apenas** Kotlin stdlib e tipos do próprio domain |
+
+---
+
+## Referências
+
+- Esteira de desenvolvimento: `AGENTS.md` — Fase 2
+- Arquitetura geral: `.cursor/rules/arquiteture.mdc`

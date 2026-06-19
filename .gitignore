@@ -1,7 +1,28 @@
 build/
-**/gradle/
-bin/
-**/bin/
 .gradle/
-gradle/
+**/gradle/
+**/bin/
+!gradle/wrapper/gradle-wrapper.jar
+
+# IDE
 .idea/
+*.iml
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Kotlin
+*.class
+*.log
+out/
+
+# Test / coverage
+.jacoco/
+*.exec
+
+# Environment
+.env

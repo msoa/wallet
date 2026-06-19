@@ -12,6 +12,7 @@ Antes de qualquer fase, as rules abaixo já estão ativas:
 | `.cursor/rules/fallback.mdc` | Matriz de fallback por operação |
 | `.cursor/rules/domain.mdc` | DDD tático, Kotlin puro no domínio |
 | `.cursor/rules/tdd.mdc` | Ciclo Red → Green → Refactor, Kotest |
+| `.cursor/rules/security.mdc` | SCA, CVEs, upgrades de dependências |
 
 **Não repetir** constraints das rules nos prompts — injetar apenas contexto específico da tarefa.
 
@@ -19,7 +20,7 @@ Antes de qualquer fase, as rules abaixo já estão ativas:
 
 ## Persona (usar no início de cada sessão)
 
-> Assuma a persona de um Arquiteto de Software Staff especializado em Kotlin, Spring Boot WebFlux, DDD e TDD. Priorize código de produção com resiliência para alto volume e modelagem rigorosa de domínio.
+> Assuma a persona de um Arquiteto de Software Staff especializado em Kotlin, Spring Boot WebFlux, DDD e TDD. Priorize código de produção com resiliência para alto volume, modelagem rigorosa de domínio e gestão de vulnerabilidades em dependências (SCA).
 
 ---
 
@@ -181,6 +182,8 @@ Antes de escrever código, mapear **cada asserção dos testes** para a mudança
 - Fallback handlers conforme `.cursor/rules/fallback.mdc`
 - Validação de entrada em `validation/`
 - Configuração de segurança (JWT, sanitização)
+- Scan de dependências (OWASP Dependency-Check) conforme `.cursor/rules/security.mdc`
+- Correção de CVEs HIGH/CRITICAL via `gradle/libs.versions.toml` ou constraints Gradle
 
 ### Checklist de blindagem (antes de merge)
 
@@ -192,6 +195,9 @@ Antes de escrever código, mapear **cada asserção dos testes** para a mudança
 - [ ] Concorrência otimista em writes (version column) quando aplicável
 - [ ] `./gradlew clean build` passa
 - [ ] `./gradlew lintKotlin` passa
+- [ ] `./gradlew dependencyCheckAggregate --no-parallel --no-configuration-cache` sem CVE HIGH/CRITICAL (CVSS ≥ 7.0)
+- [ ] Versões centralizadas em `gradle/libs.versions.toml` (sem pin ad-hoc em submódulos)
+- [ ] `./gradlew test` verde após upgrades de dependências
 
 ---
 
@@ -203,6 +209,8 @@ Fase 1 (Markdown) → Fase 2 (domain/) → Fase 3 (test/ Red) → Fase 4 (main/ 
 
 Cada fase deve **colar a saída da fase anterior** no prompt como contexto estruturado. Não pular fases em features novas.
 
+**Gate transversal (SCA):** qualquer PR que altere `gradle/**` ou `*.gradle.kts` deve passar `./gradlew dependencyCheckAggregate --no-parallel --no-configuration-cache` — ver `.cursor/rules/security.mdc`.
+
 ## Commits
 
 Conventional Commits por fase quando possível:
@@ -212,3 +220,4 @@ Conventional Commits por fase quando possível:
 - `test(domain): red phase for {feature}`
 - `feat(core): green phase for {feature}`
 - `feat(wallet-write): adapters and resilience for {feature}`
+- `fix(deps): bump {lib} for CVE-{id}`

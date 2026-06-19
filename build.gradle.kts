@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.spring.boot) apply false
     alias(libs.plugins.spring.dependency.management) apply false
     alias(libs.plugins.kotlinter) apply false
+    alias(libs.plugins.dependency.check)
 }
 
 allprojects {
@@ -32,4 +33,16 @@ subprojects {
     tasks.withType<Test> {
         useJUnitPlatform()
     }
+}
+
+dependencyCheck {
+    formats.set(listOf("HTML", "JSON"))
+    failBuildOnCVSS.set(7.0f)
+    suppressionFile.set("gradle/dependency-check-suppressions.xml")
+    nvd.apiKey.set(providers.gradleProperty("dependencyCheck.nvd.apiKey").orNull)
+    nvd.validForHours.set(168)
+    nvd.delay.set(4000)
+    analyzers.assemblyEnabled.set(false)
+    analyzers.ossIndexEnabled.set(true)
+    data.directory.set("build/dependency-check-data")
 }

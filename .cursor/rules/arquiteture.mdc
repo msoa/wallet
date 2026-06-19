@@ -13,7 +13,7 @@ Microserviço de **missão crítica**. Arquitetura **CQRS** + **DDD**.
 
 | Tecnologia | Versão |
 |------------|--------|
-| Kotlin | 2.2.20 |
+| Kotlin | 2.0.21 |
 | JVM | 21 |
 | Gradle | 9.1.0 |
 | Spring Boot | 3.5.15 (WebFlux) |
@@ -27,7 +27,7 @@ Microserviço de **missão crítica**. Arquitetura **CQRS** + **DDD**.
 
 **Logging:** Log4j2 (Spring default logging **excluído**), SLF4J na API, JSON em K8s.
 
-**Build:** `./gradlew clean build` | **Testes:** `./gradlew test` | `./gradlew lintKotlin` | `./gradlew formatKotlin`
+**Build:** `./gradlew clean build` | **Testes:** `./gradlew test` | `./gradlew lintKotlin` | `./gradlew formatKotlin` | **SCA:** `./gradlew dependencyCheckAggregate --no-parallel --no-configuration-cache`
 
 ---
 
@@ -175,6 +175,8 @@ Configurados em `CircuitBreakerConfiguration.kt` via `application.yml`. Ignoram:
 - **JWT:** validar token no filtro/gateway; propagar claims via `ContextAttributes` (sem PII em MDC)
 - **Logs:** filtrar PII via `SENSITIVE_LOG_KEYS`; nunca logar tokens, CPF, cartões
 - **Autorização:** verificar ownership da wallet no use case (não apenas no controller)
+- **SCA (supply chain):** scan OWASP antes de merge — ver `.cursor/rules/security.mdc`
+- **Versões:** centralizar em `gradle/libs.versions.toml`; CVE HIGH/CRITICAL (CVSS ≥ 7.0) bloqueiam merge
 
 ### Performance
 
@@ -309,6 +311,7 @@ Comandos: `./gradlew test` · `./gradlew :core:integrationTest` · `./gradlew cl
 ## Referências Internas
 
 - `AGENTS.md` — esteira de desenvolvimento (5 fases)
+- `.cursor/rules/security.mdc` — SCA, CVEs, upgrades de dependências
 - `.cursor/rules/fallback.mdc` — matriz operação × integração × estratégia
 - `.cursor/rules/domain.mdc` — DDD tático, Kotlin puro
 - `.cursor/rules/tdd.mdc` — Red → Green → Refactor

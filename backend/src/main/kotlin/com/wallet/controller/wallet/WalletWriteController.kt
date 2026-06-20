@@ -100,7 +100,7 @@ class WalletWriteController(
                 ResponseEntity.ok(
                     mapOf(
                         "wallet" to result.wallet.toResponse(),
-                        "transaction" to result.transaction?.toResponse(),
+                        "transaction" to result.transaction?.let { tx -> tx.toResponse() },
                     ),
                 )
             is WalletChangeResult.ClientFailure -> clientFailure(result)

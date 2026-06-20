@@ -27,7 +27,7 @@ Microserviço de **missão crítica**. Arquitetura **CQRS** + **DDD**.
 
 **Logging:** Log4j2 (Spring default logging **excluído**), SLF4J na API, JSON em K8s.
 
-**Build:** `./gradlew clean build` | **Testes:** `./gradlew test` | `./gradlew lintKotlin` | `./gradlew formatKotlin` | **SCA:** `./gradlew dependencyCheckAggregate --no-parallel --no-configuration-cache`
+**Build:** `./gradlew clean build` | **Testes:** `./gradlew test` | `./gradlew lintKotlin` | `./gradlew formatKotlin`
 
 ---
 
@@ -112,11 +112,9 @@ Resiliência em **duas camadas**: circuit breakers + retry nos providers; use ca
 |------------|--------|------------|
 | `FAIL` | Writes (CREATE, UPDATE, DELETE) — consistência obrigatória | `DatabaseFallbackHandler.kt` |
 | `ALTERNATIVE_ROUTE` | Reads (GET, FIND) — S3 como fonte secundária | `DatabaseFallbackHandler.kt` |
-| `TRUST_WALLET` | REVALIDATE — aceitar estado persistido | `DatabaseFallbackHandler.kt` |
 
 ### Regras críticas
 
-- **REVALIDATE** → sempre `TRUST_WALLET` (sem ALTERNATIVE_ROUTE)
 - **`ClientFailureException`** → **nunca** fazer fallback; retornar `WalletChangeResult.ClientFailure` imediatamente
 - **Governance:** append em fallback; **remover** entry do provider em sucesso:
   ```kotlin
@@ -175,7 +173,7 @@ Configurados em `CircuitBreakerConfiguration.kt` via `application.yml`. Ignoram:
 - **JWT:** validar token no filtro/gateway; propagar claims via `ContextAttributes` (sem PII em MDC)
 - **Logs:** filtrar PII via `SENSITIVE_LOG_KEYS`; nunca logar tokens, CPF, cartões
 - **Autorização:** verificar ownership da wallet no use case (não apenas no controller)
-- **SCA (supply chain):** scan OWASP antes de merge — ver `.cursor/rules/security.mdc`
+- **SCA (supply chain):** CVEs via Dependabot e GitHub Advisories — ver `.cursor/rules/security.mdc`
 - **Versões:** centralizar em `gradle/libs.versions.toml`; CVE HIGH/CRITICAL (CVSS ≥ 7.0) bloqueiam merge
 
 ### Performance

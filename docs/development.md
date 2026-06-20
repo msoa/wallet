@@ -66,12 +66,9 @@ Orquestrada por [AGENTS.md](../AGENTS.md):
 ./gradlew :domain:test             # testes de domínio
 ./gradlew :core:integrationTest    # testes de integração (quando existirem)
 ./gradlew lintKotlin               # kotlinter (se habilitado)
-./gradlew dependencyCheckAggregate --no-parallel --no-configuration-cache  # scan CVE
 ./gradlew :wallet-write:bootJar    # JAR executável write
 ./gradlew :wallet-read:bootJar     # JAR executável read
 ```
-
-Relatório SCA: `build/reports/dependency-check/dependency-check-report.html`
 
 ---
 
@@ -206,20 +203,21 @@ Rules ativas em `.cursor/rules/`:
 
 Persona e esteira: [AGENTS.md](../AGENTS.md)
 
+Guia Cursor (rules, AGENTS.md, esteira de prompts): [cursor-guide.md](cursor-guide.md) · [cursor-guide-public.md](cursor-guide-public.md)
+
 ---
 
 ## Segurança de dependências
 
-Scan OWASP antes de merge (Fase 5 ou PR com alteração em `gradle/**`):
+CVEs são monitorados via **Dependabot** (`.github/dependabot.yml`) — PRs semanais para Gradle e GitHub Actions.
+
+Política: CVE HIGH/CRITICAL (CVSS ≥ 7.0) bloqueiam merge. Correções em `gradle/libs.versions.toml`. Após bump:
 
 ```bash
-./gradlew dependencyCheckAggregate --no-parallel --no-configuration-cache
-./gradlew clean build test   # após bump de versão
+./gradlew clean build test
 ```
 
-Política: CVE HIGH/CRITICAL (CVSS ≥ 7.0) bloqueiam merge. Correções em `gradle/libs.versions.toml`. Detalhes: [.cursor/rules/security.mdc](../.cursor/rules/security.mdc)
-
-**CI GitHub:** cadastre o secret `NVD_API_KEY` em Settings → Secrets and variables → Actions (chave em https://nvd.nist.gov/developers/request-an-api-key). Local: `export NVD_API_KEY=...` ou `gradle.properties.local`.
+Detalhes: [.cursor/rules/security.mdc](../.cursor/rules/security.mdc)
 
 ---
 

@@ -12,6 +12,8 @@
 | [architecture/wallet-bounded-context.md](architecture/wallet-bounded-context.md) | Bounded context, pacotes DDD, CQRS, decisões |
 | [api.md](api.md) | Contrato REST v1 — endpoints, payloads, erros |
 | [development.md](development.md) | Setup, TDD, convenções, troubleshooting |
+| [cursor-guide.md](cursor-guide.md) | Guia Cursor (links internos ao Wallet) |
+| [cursor-guide-public.md](cursor-guide-public.md) | Guia Cursor — versão para publicação externa |
 | [docker.md](docker.md) | Docker Compose — PostgreSQL + LocalStack |
 | [AGENTS.md](../AGENTS.md) | Esteira de desenvolvimento (5 fases) |
 
@@ -25,6 +27,9 @@
 | Domínio DDD | [.cursor/rules/domain.mdc](../.cursor/rules/domain.mdc) |
 | TDD | [.cursor/rules/tdd.mdc](../.cursor/rules/tdd.mdc) |
 | Fallback | [.cursor/rules/fallback.mdc](../.cursor/rules/fallback.mdc) |
+| Segurança (SCA) | [.cursor/rules/security.mdc](../.cursor/rules/security.mdc) |
+
+Guia de uso do Cursor com este projeto: [cursor-guide.md](cursor-guide.md)
 
 ---
 

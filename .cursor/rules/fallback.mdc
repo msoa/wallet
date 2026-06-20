@@ -58,8 +58,6 @@ Usar **fonte secundária de dados** quando o serviço primário está indisponí
 
 Aceitar o **estado atual persistido** da wallet sem reconsultar o database.
 
-Usar em REVALIDATE — nunca usar ALTERNATIVE_ROUTE nesta operação.
-
 ---
 
 ## Fallback por Operação
@@ -78,19 +76,6 @@ Operações que acessam o **database**:
 |-----------|----------|
 | database | ALTERNATIVE_ROUTE |
 
-### REVALIDATE
-
-| Integração | Fallback |
-|-----------|----------|
-| database | TRUST_WALLET |
-
-**Observabilidade em fallback:**
-- Log: `[FALLBACK-{integration-name}]`
-- Métrica: `provider.fallback` tag `service={integration-name}`
-- Tracing: `tracing.downstreamService = WalletProvidersEnum.*_FALLBACK`
-- Tracing: `TracingSupport.populateErrorSpan(throwable)`
-- **Governance:** append em fallback; **remover** entry do provider em sucesso
-
 ---
 
 ## Exceções e Casos Especiais
@@ -105,9 +90,8 @@ Operações que acessam o **database**:
 
 ## Checklist ao Modificar Fallback
 
-1. Identificar `OperationType` — REVALIDATE sempre usa `TRUST_WALLET` (sem ALTERNATIVE_ROUTE)
-2. Consultar matriz integração × operação neste arquivo
-3. Verificar se `ClientFailureException` deve short-circuit
-4. Implementar estratégia correta no `*FallbackHandler`
-5. Registrar/remover `Governance` conforme sucesso ou fallback
-6. Adicionar/atualizar testes com `ReactorContext` para operation type
+1. Consultar matriz integração × operação neste arquivo
+2. Verificar se `ClientFailureException` deve short-circuit
+3. Implementar estratégia correta no `*FallbackHandler`
+4. Registrar/remover `Governance` conforme sucesso ou fallback
+5. Adicionar/atualizar testes com `ReactorContext` para operation type

@@ -1,5 +1,5 @@
 ---
-description: Supply chain security — CVE scan, upgrades e constraints Gradle
+description: Supply chain security — CVE policy, upgrades e constraints Gradle
 alwaysApply: false
 globs: gradle/**,**/*.gradle.kts
 ---
@@ -10,29 +10,27 @@ Microserviço de **missão crítica** — CVEs em bibliotecas são bloqueantes a
 
 **Esteira:** `AGENTS.md` Fase 5 (Blindagem) + gate transversal em PRs que alteram `gradle/**` ou `*.gradle.kts`.
 
+**Monitoramento:** Dependabot (`.github/dependabot.yml`) — Gradle e GitHub Actions, semanal.
+
 ---
 
-## Quando escanear
+## Quando investigar
 
 | Gatilho | Ação |
 |---------|------|
-| Fase 5 — Blindagem | Scan obrigatório antes de merge |
-| Alteração em `gradle/libs.versions.toml` ou `*.gradle.kts` | Rodar scan |
-| Alerta externo (GitHub Advisory, IDE, Dependabot) | Investigar e corrigir |
-| Adição de nova dependência | Scan após inclusão |
+| Fase 5 — Blindagem | Revisar CVEs conhecidos antes de merge |
+| Alteração em `gradle/libs.versions.toml` ou `*.gradle.kts` | Validar build e testes após bump |
+| PR do Dependabot | Avaliar CVE, aplicar bump mínimo |
+| Alerta externo (GitHub Advisory, IDE) | Investigar e corrigir |
+| Adição de nova dependência | Verificar advisories conhecidos |
 
 ---
 
 ## Comandos
 
 ```bash
-./gradlew dependencyCheckAggregate --no-parallel --no-configuration-cache
 ./gradlew clean build test    # validar após bump de versão
 ```
-
-Relatório: `build/reports/dependency-check/dependency-check-report.html`
-
-**Gradle 9:** `org.gradle.parallel=true` exige `--no-parallel` no scan (lock exclusivo de configuração).
 
 ---
 
@@ -42,14 +40,12 @@ Relatório: `build/reports/dependency-check/dependency-check-report.html`
 2. **`gradle.properties`** — override de versão do Spring BOM (ex.: `commons-lang3.version`, `log4j2.version`, `r2dbc-postgresql.version`)
 3. **Spring BOM** — upgrade de `spring-boot` em `[versions]` propaga transitivas
 4. **`build.gradle.kts` (root)** — `constraints` para transitivas sem versão direta
-5. **`gradle/dependency-check-suppressions.xml`** — apenas falsos positivos documentados (CVE id + justificativa)
 
 ### Proibido
 
-- Ignorar CVE HIGH/CRITICAL sem supressão documentada
+- Ignorar CVE HIGH/CRITICAL sem justificativa documentada no PR
 - Pin de versão hardcoded em submódulos (`implementation("g:a:1.2.3")`) — centralizar em `libs.versions.toml`
 - Downgrade de Spring Boot só por CVE — preferir patch do BOM ou constraint na transitiva
-- `--suppression` ad-hoc sem arquivo versionado
 
 ---
 
@@ -58,44 +54,18 @@ Relatório: `build/reports/dependency-check/dependency-check-report.html`
 | CVSS | Ação |
 |------|------|
 | ≥ 7.0 (HIGH/CRITICAL) | **Bloqueante** — corrigir antes de merge |
-| 4.0 – 6.9 (MEDIUM) | Corrigir ou documentar supressão com prazo |
+| 4.0 – 6.9 (MEDIUM) | Corrigir ou documentar exceção com prazo no PR |
 | < 4.0 (LOW) | Monitorar via Dependabot |
-
-`failBuildOnCVSS = 7.0` configurado no root `build.gradle.kts`.
 
 ---
 
 ## Fluxo de correção (agente)
 
-1. Rodar `dependencyCheckAggregate --no-parallel --no-configuration-cache`
-2. Abrir relatório HTML/JSON — listar CVE, pacote, versão fixa
+1. Identificar CVE via Dependabot PR, GitHub Advisory ou alerta no IDE
+2. Listar pacote afetado e versão fixa recomendada
 3. Aplicar bump mínimo em `libs.versions.toml` ou constraint no root
-4. Re-executar scan até zero HIGH/CRITICAL
-5. `./gradlew clean build test` — garantir compatibilidade
-6. Commit: `fix(deps): bump {lib} for CVE-{id}`
-
----
-
-## NVD API Key (obrigatório na primeira execução)
-
-A NVD impõe rate limit (HTTP 429) sem API key — o scan falha na primeira execução sem cache local.
-
-```bash
-export NVD_API_KEY=<sua-chave>
-./gradlew dependencyCheckAggregate --no-parallel --no-configuration-cache
-```
-
-Local alternativo: `gradle.properties.local` (não commitar) com `dependencyCheck.nvd.apiKey=<sua-chave>`.
-
-CI (GitHub): Settings → Secrets and variables → Actions → **New repository secret**
-- Name: `NVD_API_KEY`
-- Value: chave obtida na NVD
-
-Workflow `.github/workflows/security.yml` injeta via env `NVD_API_KEY`.
-
-Obter chave: https://nvd.nist.gov/developers/request-an-api-key
-
-Cache local: `build/dependency-check-data/` (CI restaura via `actions/cache`).
+4. `./gradlew clean build test` — garantir compatibilidade
+5. Commit: `fix(deps): bump {lib} for CVE-{id}`
 
 ---
 

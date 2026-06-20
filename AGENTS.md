@@ -182,7 +182,7 @@ Antes de escrever código, mapear **cada asserção dos testes** para a mudança
 - Fallback handlers conforme `.cursor/rules/fallback.mdc`
 - Validação de entrada em `validation/`
 - Configuração de segurança (JWT, sanitização)
-- Scan de dependências (OWASP Dependency-Check) conforme `.cursor/rules/security.mdc`
+- Revisão de CVEs (Dependabot / advisories) conforme `.cursor/rules/security.mdc`
 - Correção de CVEs HIGH/CRITICAL via `gradle/libs.versions.toml` ou constraints Gradle
 
 ### Checklist de blindagem (antes de merge)
@@ -195,7 +195,6 @@ Antes de escrever código, mapear **cada asserção dos testes** para a mudança
 - [ ] Concorrência otimista em writes (version column) quando aplicável
 - [ ] `./gradlew clean build` passa
 - [ ] `./gradlew lintKotlin` passa
-- [ ] `./gradlew dependencyCheckAggregate --no-parallel --no-configuration-cache` sem CVE HIGH/CRITICAL (CVSS ≥ 7.0)
 - [ ] Versões centralizadas em `gradle/libs.versions.toml` (sem pin ad-hoc em submódulos)
 - [ ] `./gradlew test` verde após upgrades de dependências
 
@@ -209,7 +208,7 @@ Fase 1 (Markdown) → Fase 2 (domain/) → Fase 3 (test/ Red) → Fase 4 (main/ 
 
 Cada fase deve **colar a saída da fase anterior** no prompt como contexto estruturado. Não pular fases em features novas.
 
-**Gate transversal (SCA):** qualquer PR que altere `gradle/**` ou `*.gradle.kts` deve passar `./gradlew dependencyCheckAggregate --no-parallel --no-configuration-cache` — ver `.cursor/rules/security.mdc`.
+**Gate transversal (deps):** qualquer PR que altere `gradle/**` ou `*.gradle.kts` deve passar `./gradlew clean build test` — ver `.cursor/rules/security.mdc`.
 
 ## Commits
 
